@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live ORB screen</title>
+<style>
+  :root {
+    --page:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+    --grid:#e1e0d9; --axis:#c3c2b7; --accent:#2a78d6;
+    --band-outer:#cde2fb; --band-inner:#86b6ef; --median:#1c5cab;
+    --good:#0ca30c; --good-text:#006300; --critical:#d03b3b; --neutral:#c3c2b7;
+    --row-hover:#f0efec; --sel:#e4eefb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+      --grid:#2c2c2a; --axis:#383835; --accent:#3987e5;
+      --band-outer:#104281; --band-inner:#1c5cab; --median:#86b6ef;
+      --good:#0ca30c; --good-text:#0ca30c; --critical:#d03b3b; --neutral:#52514e;
+      --row-hover:#242423; --sel:#16283f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink);
+         font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;
+           padding:12px 20px; background:var(--surface); border-bottom:1px solid var(--grid); }
+  h1 { font-size:16px; margin:0; font-weight:600; }
+  .clock { font-variant-numeric:tabular-nums; color:var(--ink2); }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:2px 10px; border-radius:999px;
+          border:1px solid var(--grid); font-size:12px; color:var(--ink2); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--neutral); }
+  .dot.live { background:var(--good); } .dot.busy { background:var(--accent); animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .controls { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  button, input, select { font:inherit; color:var(--ink); background:var(--surface);
+                  border:1px solid var(--axis); border-radius:6px; padding:5px 10px; }
+  button { cursor:pointer; } button:hover { border-color:var(--ink2); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .status { padding:8px 20px; color:var(--ink2); font-size:13px; border-bottom:1px solid var(--grid); }
+  main { display:grid; grid-template-columns:minmax(420px, 1fr) minmax(420px, 1.1fr); gap:0;
+         height:calc(100vh - 100px); }
+  .pane { overflow:auto; padding:14px 20px; }
+  .pane + .pane { border-left:1px solid var(--grid); background:var(--surface); }
+  .toolbar { display:flex; gap:8px; margin-bottom:10px; align-items:center; }
+  .toolbar input { flex:1; }
+  .count { color:var(--muted); font-size:12px; white-space:nowrap; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th { text-align:right; font-weight:500; color:var(--muted); font-size:12px; padding:6px 8px;
+       border-bottom:1px solid var(--axis); cursor:pointer; user-select:none; position:sticky; top:0;
+       background:var(--page); }
+  th:first-child, td:first-child { text-align:left; }
+  td { text-align:right; padding:6px 8px; border-bottom:1px solid var(--grid); }
+  tbody tr { cursor:pointer; } tbody tr:hover { background:var(--row-hover); }
+  tbody tr.sel { background:var(--sel); }
+  .sym { font-weight:600; }
+  .new { font-size:10px; font-weight:600; color:#fff; background:var(--accent); border-radius:4px;
+         padding:1px 5px; margin-left:6px; vertical-align:1px; }
+  .muted { color:var(--muted); } .empty { color:var(--muted); padding:40px 0; text-align:center; }
+  h2 { font-size:20px; margin:0 0 2px; } h3 { font-size:13px; margin:22px 0 8px; color:var(--ink2); font-weight:600; }
+  .kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-top:12px; }
+  .kpi { border:1px solid var(--grid); border-radius:8px; padding:8px 10px; }
+  .kpi .l { font-size:12px; color:var(--muted); } .kpi .v { font-size:18px; font-variant-numeric:tabular-nums; }
+  .odds { display:flex; height:28px; gap:2px; border-radius:4px; overflow:hidden; }
+  .odds div { display:flex; align-items:center; justify-content:center; color:#fff; font-size:12px;
+              font-weight:600; min-width:2px; }
+  .legend { display:flex; gap:16px; margin-top:6px; font-size:12px; color:var(--ink2); flex-wrap:wrap; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .verdict { margin-top:14px; padding:10px 12px; border-left:3px solid var(--accent); background:var(--page);
+             border-radius:0 6px 6px 0; }
+  .chart { position:relative; }
+  .tip { position:absolute; pointer-events:none; background:var(--surface); border:1px solid var(--axis);
+         border-radius:6px; padding:6px 8px; font-size:12px; font-variant-numeric:tabular-nums;
+         box-shadow:0 2px 8px rgba(0,0,0,.12); display:none; white-space:nowrap; }
+  .fine { font-size:12px; color:var(--muted); margin-top:20px; }
+  .err { color:var(--critical); }
+  .card { border:1px solid var(--grid); border-radius:8px; padding:10px 12px; margin-bottom:12px; background:var(--surface); }
+  .verdict-tag { padding:1px 8px; border-radius:4px; color:#fff; font-size:12px; }
+  .verdict-tag.pass { background:var(--good); } .verdict-tag.block { background:var(--critical); }
+  ul.rules { list-style:none; padding:0; margin:0 0 6px; font-size:13px; }
+  ul.rules li { padding:3px 0; border-bottom:1px solid var(--grid); }
+  ul.rules li > span:first-child { display:inline-block; width:18px; font-weight:700; }
+  ul.rules li.ok > span:first-child { color:var(--good-text); } ul.rules li.bad > span:first-child { color:var(--critical); }
+  ul.rules li.bad b { color:var(--critical); }
+  dialog { border:1px solid var(--axis); border-radius:10px; background:var(--surface); color:var(--ink); max-width:640px; width:92vw; }
+  dialog::backdrop { background:rgba(0,0,0,.4); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }
+  .grid2 label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--ink2); }
+  .grid2 label.row { flex-direction:row; align-items:center; gap:6px; }
+  .bt-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin:8px 0; }
+  .bt-grid div { font-size:12px; color:var(--muted); } .bt-grid b { display:block; font-size:17px; color:var(--ink); font-weight:500; }
+  @media (max-width: 900px) {
+    main { grid-template-columns:1fr; height:auto; }
+    .pane + .pane { border-left:0; border-top:1px solid var(--grid); }
+    header { padding:10px 12px; gap:8px 12px; } .status, .pane { padding-left:12px; padding-right:12px; }
+    .controls { margin-left:0; width:100%; } .controls > * { flex:1 1 auto; }
+    #replay { min-width:0; width:100%; }
+    .kpis, .bt-grid { grid-template-columns:repeat(2, 1fr); }
+    .grid2 { grid-template-columns:1fr; }
+    td, th { padding:6px 5px; } th[data-k="range"], td:nth-child(5), th[data-k="or_high"], td:nth-child(4) { display:none; }
+    td, th { white-space:nowrap; } .pane { overflow-x:hidden; }
+    #back { display:inline-block !important; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Live ORB screen</h1>
+  <span class="clock" id="clock">--</span>
+  <span class="pill"><span class="dot" id="dot"></span><span id="mkt">--</span></span>
+  <div class="controls">
+    <select id="market" title="Market">
+      <option value="in">India (NSE)</option>
+      <option value="us">US (NYSE/Nasdaq)</option>
+    </select>
+    <select id="list" title="NSE universe">
+      <option value="all">All NSE stocks</option>
+      <option value="nifty500">Nifty 500</option>
+    </select>
+    <label class="pill"><input type="checkbox" id="auto" style="margin:0"> auto-scan every bar</label>
+    <input id="replay" placeholder="replay: 2026-11-24 10:15" size="22" title="New York time of a past session">
+    <button id="scanBtn" class="primary">Scan now</button>
+    <button id="setBtn" class="in-only">Budget &amp; risk settings</button>
+  </div>
+</header>
+<dialog id="settings">
+  <form method="dialog" id="setForm">
+    <h2 style="margin-bottom:10px">Budget &amp; risk settings (NSE intraday)</h2>
+    <div class="grid2">
+      <label style="grid-column:1/-1">Strategy (applies from the next scan)
+        <select name="strategy">
+          <option value="v1">v1: every breakout, 2R target (lost money in tests)</option>
+          <option value="v2">v2: entry by 10:05, volume 1.5x+, ₹100 cr+ turnover, no target (unproven)</option>
+        </select></label>
+      <label>Capital in the account (₹)<input name="capital" type="number" min="1000" step="1000"></label>
+      <label>Max loss per trade, incl. charges (₹)<input name="max_loss_per_trade" type="number" min="10" step="50"></label>
+      <label>Daily loss limit (₹)<input name="daily_loss_limit" type="number" min="10" step="100"></label>
+      <label>Max trades per day<input name="max_trades_per_day" type="number" min="1" max="50"></label>
+      <label>Minimum reward : risk after charges<input name="min_reward_risk" type="number" min="0.5" max="10" step="0.1"></label>
+      <label>Max % of buying power in one stock<input name="position_cap_pct" type="number" min="1" max="100"></label>
+      <label>Cash buffer, never used (%)<input name="cash_buffer_pct" type="number" min="0" max="90"></label>
+      <label>Blocked tickers (comma separated)<input name="blocked" type="text"></label>
+      <label class="row"><input name="allow_margin" type="checkbox"> Allow MIS margin (leverage)</label>
+      <label>Leverage (1 = none, max 5)<input name="leverage" type="number" min="1" max="5" step="0.5"></label>
+    </div>
+    <details style="margin-top:10px"><summary class="muted">Charges (discount broker defaults; edit to match yours)</summary>
+      <div class="grid2" style="margin-top:8px">
+        <label>Brokerage % per order<input name="c.brokerage_pct" type="number" step="0.001"></label>
+        <label>Brokerage cap per order (₹)<input name="c.brokerage_cap" type="number" step="1"></label>
+        <label>STT % on sell<input name="c.stt_sell_pct" type="number" step="0.001"></label>
+        <label>NSE transaction %<input name="c.exchange_pct" type="number" step="0.00001"></label>
+        <label>SEBI ₹ per crore<input name="c.sebi_per_crore" type="number" step="1"></label>
+        <label>Stamp duty % on buy<input name="c.stamp_buy_pct" type="number" step="0.001"></label>
+        <label>GST %<input name="c.gst_pct" type="number" step="1"></label>
+      </div>
+    </details>
+    <p class="muted" style="font-size:12px">Margin magnifies losses as much as gains. A stop can fill worse than its price on a gap or a fast market.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button id="saveSet" value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+<div class="status" id="status">Loading…</div>
+<main>
+  <section class="pane">
+    <div class="card in-only" id="bt">
+      <div style="display:flex;align-items:center;gap:8px">
+        <b style="flex:1">Strategy success rate (backtest)</b>
+        <button id="btBtn">Run on this scan's stocks</button>
+      </div>
+      <div id="btBody" class="muted" style="font-size:13px;margin-top:6px">How the opening-range rule did over the last ~60 sessions on the stocks in this scan, sized with your settings, after charges.</div>
+    </div>
+    <div class="toolbar">
+      <input id="q" placeholder="Filter ticker…" autocomplete="off">
+      <span class="count" id="count"></span>
+    </div>
+    <table>
+      <thead><tr>
+        <th data-k="symbol">Ticker</th><th data-k="at">Trigger</th><th data-k="price">Close</th>
+        <th data-k="or_high">Range high</th><th data-k="range">Range %</th><th data-k="pct_over">Over high</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>No breakouts in this scan.</div>
+  </section>
+  <section class="pane" id="detail">
+    <div class="empty">Pick a chart on the left to build its exit plan and replay it 5,000 times.</div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = (n, d = 2) => n == null ? "–" : Number(n).toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
+const pct = p => (p * 100).toFixed(1) + "%";
+let state = null, sortKey = "at", sortDir = 1, selected = null, lastAsOf = null;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+function nyParts(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString("en-US", {timeZone:ZONE(), weekday:"short", hour:"numeric", minute:"2-digit", second:"2-digit"});
+}
+
+const M = () => (state && state.mkt) || {tz:"Asia/Kolkata", tzlabel:"IST", currency:"₹", open:"09:15", or_end:"09:30", close:"15:30"};
+const ZONE = () => M().tz, TZ = () => M().tzlabel, C = () => M().currency;
+const mins = hhmm => { const [h, m] = hhmm.split(":"); return +h * 60 + +m; };
+const clock12 = hhmm => { const [h, m] = hhmm.split(":"); return ((+h + 11) % 12 + 1) + ":" + m; };
+
+function marketLabel(now) {
+  const d = new Date(now), k = M();
+  const local = new Date(d.toLocaleString("en-US", {timeZone:ZONE()}));
+  const wd = local.getDay(), m = local.getHours() * 60 + local.getMinutes();
+  if (wd === 0 || wd === 6) return ["Weekend: market closed", false];
+  if (m < mins(k.open)) return [`Pre-market: opens ${clock12(k.open)} ${TZ()}`, false];
+  if (m < mins(k.or_end)) return [`Opening range forming (${clock12(k.open)}–${clock12(k.or_end)})`, true];
+  if (m < mins(k.close)) return ["Session open", true];
+  return ["After the close", false];
+}
+
+async function refresh() {
+  try { state = await api("/api/state"); } catch { $("#status").textContent = "Server not reachable."; return; }
+  const s = state.scan;
+  $("#clock").textContent = nyParts(state.now) + " " + TZ();
+  if (document.activeElement !== $("#market")) $("#market").value = state.market;
+  if (document.activeElement !== $("#list")) $("#list").value = state.nse_list;
+  $("#list").hidden = state.market !== "in";
+  $("#replay").placeholder = "replay: " + (state.market === "in" ? "2026-12-01 10:15 (IST)" : "2026-11-24 10:15 (ET)");
+  const [label, open] = marketLabel(state.now);
+  $("#mkt").textContent = label;
+  $("#dot").className = "dot " + (s.running ? "busy" : open ? "live" : "");
+  $("#auto").checked = state.auto;
+  $("#scanBtn").disabled = s.running;
+
+  let msg;
+  if (s.running) {
+    msg = (state.cloud ? "GitHub is running the Nifty 500 scan… " : "Scanning the whole market… ") + (s.progress || "") + (s.replay ? " (replay " + s.replay + " " + TZ() + ")" : "");
+  } else {
+    const wl = state.watchlist;
+    msg = wl ? `${wl.strategy_name ? "[" + wl.strategy_name + "] " : ""}Scan as of ${wl.as_of}${s.replay ? " (replay)" : ""}: ${wl.universe.toLocaleString()} symbols, ${wl.scanned.toLocaleString()} usable charts`
+             + (wl.unconfirmed ? `, ${wl.unconfirmed.toLocaleString()} candidates not checked (partial)` : "") + "."
+             + (wl.data_lag_min != null ? `  Data lag ${wl.data_lag_min} min (newest bar closed ${wl.last_bar_end}).` : "")
+             : "No scan yet.";
+    if (s.message && s.ok === false) msg += "  Last run: " + s.message;
+    if (s.seconds != null) msg += `  Took ${s.seconds}s.`;
+  }
+  if (state.next_scan && !s.running) msg += (state.cloud ? "  Next scheduled scan ~" : "  Next auto-scan ")
+    + nyParts(state.next_scan).split(", ")[1] + " " + TZ() + (state.cloud ? " (GitHub may start it late)." : ".");
+  $("#status").textContent = msg;
+
+  const asOf = state.watchlist && (state.watchlist.as_of + "|" + state.watchlist.hits.length + "|" + s.finished);
+  if (asOf !== lastAsOf) { lastAsOf = asOf; renderRows(); }
+}
+
+function rows() {
+  const wl = state && state.watchlist;
+  if (!wl) return [];
+  const q = $("#q").value.trim().toUpperCase();
+  const toMin = t => { const [h, rest] = t.split(":"); const m = parseInt(rest); let H = +h % 12; if (/PM/.test(t)) H += 12; return H * 60 + m; };
+  return wl.hits
+    .filter(h => !q || h.symbol.includes(q))
+    .map(h => ({...h, range: (h.or_high - h.or_low) / h.or_low * 100}))
+    .sort((a, b) => {
+      let x = a[sortKey], y = b[sortKey];
+      if (sortKey === "at") { x = toMin(x); y = toMin(y); }
+      return (x > y ? 1 : x < y ? -1 : 0) * sortDir;
+    });
+}
+
+function renderRows() {
+  const list = rows(), seen = (state && state.first_seen) || {};
+  const latest = Object.values(seen).sort().pop();
+  const multi = new Set(Object.values(seen)).size > 1;  // NEW only once a later scan adds charts
+  $("#rows").innerHTML = list.map(h => `
+    <tr data-s="${h.symbol}" class="${h.symbol === selected ? "sel" : ""}">
+      <td><span class="sym">${h.symbol}</span>${multi && seen[h.symbol] === latest ? '<span class="new">NEW</span>' : ""}</td>
+      <td>${h.at}</td><td>${C()}${fmt(h.price)}</td><td>${C()}${fmt(h.or_high)}</td>
+      <td>${fmt(h.range, 1)}%</td><td>+${fmt(h.pct_over)}%</td>
+    </tr>`).join("");
+  $("#empty").hidden = list.length > 0 || !state.watchlist;
+  $("#count").textContent = state.watchlist ? `${list.length} of ${state.watchlist.hits.length} breakouts` : "";
+}
+
+async function pick(sym) {
+  selected = sym; renderRows();
+  $("#detail").innerHTML = `<h2>${sym}</h2><p class="muted">Building the exit plan and replaying the rest of the session… (up to a minute)</p>`;
+  if (window.innerWidth <= 900) $("#detail").scrollIntoView({behavior:"smooth"});   // phone: jump to the detail
+  const r = await api("/api/analyze?symbol=" + encodeURIComponent(sym));
+  if (selected !== sym) return;
+  if (r.error) { $("#detail").innerHTML = `<h2>${sym}</h2><p class="err">${r.error}</p>`; return; }
+  renderDetail(r);
+}
+
+const rs = n => n == null ? "–" : "₹" + Number(n).toLocaleString("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
+
+function budgetHtml(o, risk, s, symbol) {
+  const kpi = (l, v) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`;
+  const ch = o.charges_at_stop;
+  let h = `<h3>Budget: one intraday (MIS) order</h3>
+    <div class="kpis">${kpi("Quantity", o.qty.toLocaleString("en-IN"))}${kpi("Position value", rs(o.value))}${kpi("Max loss (incl. charges)", rs(o.max_loss))}${o.net_reward == null ? kpi("Exit", "stop or 3:15 PM") : kpi("Net reward at target", rs(o.net_reward))}</div>
+    <div class="muted" style="font-size:12px;margin-top:6px">Size decided by <b>${o.decided_by}</b> · margin used ${rs(o.margin)} at ${o.leverage}x ·
+      ${o.net_rr == null ? "no fixed target" : "net reward:risk " + fmt(o.net_rr)} · charges at stop ${rs(ch.total)} (brokerage ${rs(ch.brokerage)}, STT ${rs(ch.stt)}, exchange ${rs(ch.exchange)}, stamp ${rs(ch.stamp)}, GST ${rs(ch.gst)}).</div>
+    <h3>Risk check: <span class="verdict-tag ${risk.verdict === "PASS" ? "pass" : "block"}">${risk.verdict === "PASS" ? "✓ PASS" : "✕ BLOCK"}</span></h3>
+    <ul class="rules">${risk.rules.map(r => `<li class="${r.ok ? "ok" : "bad"}"><span>${r.ok ? "✓" : "✕"}</span><b>${r.rule}</b> <span class="muted">${r.detail}</span></li>`).join("")}</ul>
+    <div class="muted" style="font-size:12px">${risk.note} Today: ${risk.taken_today} trade(s) logged, ${rs(risk.used_today)} of risk used.</div>`;
+  if (risk.verdict === "PASS")
+    h += `<p><button id="takenBtn" data-s="${symbol}">I placed this on my broker: log it</button>
+      <span class="muted" style="font-size:12px">Logging counts it against today's limits. This dashboard places nothing.</span></p>`;
+  if (s && s.trades) {
+    h += `<h3>Success rate for ${symbol}: this rule on its last ${s.trades} breakout days, after charges</h3>
+      <div class="kpis">${kpi("Profitable after charges", pct(s.win_rate))}${kpi(s.target_hits || s.target_rate ? "Hit the target" : "Stopped out", s.target_hits || s.target_rate ? pct(s.target_rate) : pct(s.stops / s.trades))}${kpi("Avg net per trade", rs(s.avg_net))}${kpi("Avg net R", (s.avg_net_R >= 0 ? "+" : "") + fmt(s.avg_net_R))}</div>
+      <div class="muted" style="font-size:12px;margin-top:6px">${s.target_hits} targets, ${s.stops} stops, the rest squared off at 3:15 PM. Sized with your settings; stops assumed to fill at the stop. Past results, not a promise.</div>`;
+  }
+  return h;
+}
+
+function renderDetail({symbol, hit, plan, tm, order, risk, success}) {
+  const kpi = (l, v) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`;
+  let html = `<a href="#" id="back" style="display:none;font-size:13px;margin-bottom:6px">← Back to the list</a>
+    <h2>${symbol} <span class="muted" style="font-size:14px;font-weight:400">broke its opening range at ${hit.at}</span></h2>
+    <div class="muted">Range ${C()}${fmt(hit.or_low)} – ${C()}${fmt(hit.or_high)} · plan for ${plan.date}</div>
+    <div class="kpis">${kpi("Entry", C() + fmt(plan.entry))}${kpi("Stop", C() + fmt(plan.stop))}${plan.target == null ? kpi("Target", "none") : kpi("Target (" + plan.target_r + "R)", C() + fmt(plan.target))}${kpi("Risk / share", C() + fmt(plan.risk_per_share))}</div>
+    <div class="muted" style="font-size:12px;margin-top:6px">Stop: ${plan.stop_label} ${plan.stop_detail || ""}. Flat by ${plan.flat_by} ${TZ()}.</div>`;
+  (plan.warnings || []).forEach(w => html += `<div class="err" style="font-size:12px">${w}</div>`);
+  if (order) html += budgetHtml(order, risk, success, symbol);
+
+  if (tm.error) {
+    html += `<h3>Time machine</h3><p class="err">${tm.error}</p>`;
+  } else {
+    const mc = tm.mc, hs = tm.history;
+    html += `<h3>Time machine: ${mc.replays.toLocaleString()} replays of the rest of the day</h3>
+      <div class="odds" role="img" aria-label="Target first ${pct(mc.p_target)}, stop first ${pct(mc.p_stop)}, still open ${pct(mc.p_neither)}">
+        <div style="flex:${mc.p_target};background:var(--good)">${mc.p_target > .08 ? pct(mc.p_target) : ""}</div>
+        <div style="flex:${mc.p_stop};background:var(--critical)">${mc.p_stop > .08 ? pct(mc.p_stop) : ""}</div>
+        <div style="flex:${mc.p_neither};background:var(--neutral);color:var(--ink)">${mc.p_neither > .08 ? pct(mc.p_neither) : ""}</div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--good)"></i>✓ Target first ${pct(mc.p_target)}</span>
+        <span><i style="background:var(--critical)"></i>✕ Stop first ${pct(mc.p_stop)}</span>
+        <span><i style="background:var(--neutral)"></i>– Still open at flat-by (${plan.flat_by}) ${pct(mc.p_neither)}</span>
+        <span>Average ${mc.avg_R >= 0 ? "+" : ""}${fmt(mc.avg_R)}R</span>
+      </div>
+      <h3>Where the price went in the replays</h3>
+      <div class="chart" id="fan"></div>
+      <div class="legend">
+        <span><i style="background:var(--band-outer)"></i>5th–95th percentile</span>
+        <span><i style="background:var(--band-inner)"></i>25th–75th</span>
+        <span><i style="background:var(--median);height:2px;vertical-align:3px"></i>Median</span>
+      </div>
+      <h3>Every past session the same rule fired (${hs.sessions} sessions)</h3>
+      <div class="muted">Fired ${hs.triggered} times: <b style="color:var(--good-text)">${hs.target} hit the target</b>,
+        <b style="color:var(--critical)">${hs.stop} hit the stop</b>, ${hs.close} still open at the close.
+        Average ${hs.avg_R >= 0 ? "+" : ""}${fmt(hs.avg_R)}R.</div>
+      <div class="verdict">${tm.verdict || ""}${(tm.verdict_notes || []).map(n => `<div class="muted" style="font-size:12px;margin-top:4px">${n}</div>`).join("")}</div>`;
+  }
+  html += `<p class="fine">Built from free Yahoo 5-minute bars (unofficial, can lag). A replay is a simulation of the last ~60 days, not a prediction. Nothing here places an order. Not financial advice.</p>`;
+  $("#detail").innerHTML = html;
+  if (!tm.error) drawFan(tm.mc, plan);
+  if (window.innerWidth <= 900) $("#detail").scrollIntoView();
+}
+
+function drawFan(mc, plan) {
+  const host = $("#fan"), W = host.clientWidth || 520, H = 240, L = 54, R = 70, T = 10, B = 26;
+  const b = mc.bands, times = mc.band_times, n = b.length;
+  let lo = Math.min(plan.stop, ...b.map(r => r[0])), hi = Math.max(plan.target || 0, ...b.map(r => r[4]));
+  const pad = (hi - lo) * .06; lo -= pad; hi += pad;
+  const x = i => L + i / (n - 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const area = (a, c) => b.map((r, i) => `${x(i)},${y(r[a])}`).join(" ") + " " + b.map((r, i) => `${x(n - 1 - i)},${y(b[n - 1 - i][c])}`).join(" ");
+  const ticks = [0, 1, 2, 3, 4].map(k => lo + pad + (hi - lo - 2 * pad) * k / 4);
+  const xt = times.map((t, i) => [t, i]).filter(([t]) => t.endsWith(":00"));
+  const hline = (v, color, label) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="${W - R + 6}" y="${y(v) + 4}" font-size="11" fill="var(--ink2)">${label} ${fmt(v)}</text>`;
+  host.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Price fan chart of the replays">
+    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>
+      <text x="${L - 6}" y="${y(v) + 4}" font-size="11" fill="var(--muted)" text-anchor="end">${fmt(v)}</text>`).join("")}
+    ${xt.map(([t, i]) => `<text x="${x(i)}" y="${H - 8}" font-size="11" fill="var(--muted)" text-anchor="middle">${t}</text>`).join("")}
+    <line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--axis)"/>
+    <polygon points="${area(0, 4)}" fill="var(--band-outer)"/>
+    <polygon points="${area(1, 3)}" fill="var(--band-inner)"/>
+    <polyline points="${b.map((r, i) => `${x(i)},${y(r[2])}`).join(" ")}" fill="none" stroke="var(--median)" stroke-width="2"/>
+    ${plan.target == null ? "" : hline(plan.target, "var(--good)", "Target")}${hline(plan.entry, "var(--muted)", "Entry")}${hline(plan.stop, "var(--critical)", "Stop")}
+    <line id="xh" y1="${T}" y2="${H - B}" stroke="var(--ink2)" stroke-width="1" visibility="hidden"/>
+    <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="hit"/>
+  </svg><div class="tip" id="tip"></div>`;
+  const tip = $("#tip"), xh = $("#xh");
+  $("#hit").addEventListener("mousemove", e => {
+    const rect = host.getBoundingClientRect(), px = e.clientX - rect.left;
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - L) / (W - L - R) * (n - 1)))), r = b[i];
+    xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${times[i]} ${TZ()}</b><br>95th ${C()}${fmt(r[4])}<br>75th ${C()}${fmt(r[3])}<br>Median ${C()}${fmt(r[2])}<br>25th ${C()}${fmt(r[1])}<br>5th ${C()}${fmt(r[0])}`;
+    tip.style.display = "block";
+    tip.style.left = Math.min(px + 12, W - 130) + "px"; tip.style.top = "10px";
+  });
+  $("#hit").addEventListener("mouseleave", () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); });
+}
+
+$("#rows").addEventListener("click", e => { const tr = e.target.closest("tr"); if (tr) pick(tr.dataset.s); });
+$("#q").addEventListener("input", renderRows);
+document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (k === "symbol" || k === "at" ? 1 : -1); sortKey = k; renderRows();
+}));
+$("#scanBtn").addEventListener("click", async () => {
+  const replay = $("#replay").value.trim();
+  const r = await api("/api/scan", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({replay})});
+  if (r.error) alert(r.error); else if (r.note) alert(r.note);
+  refresh();
+});
+async function switchMarket() {
+  const r = await api("/api/market", {method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({market:$("#market").value, list:$("#list").value})});
+  if (r.error) alert(r.error);
+  selected = null; lastAsOf = undefined;
+  $("#detail").innerHTML = '<div class="empty">Pick a chart on the left to build its exit plan and replay it 5,000 times.</div>';
+  $("#market").blur(); $("#list").blur();
+  refresh();
+}
+$("#market").addEventListener("change", switchMarket);
+$("#list").addEventListener("change", switchMarket);
+$("#auto").addEventListener("change", e => api("/api/auto", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({on:e.target.checked})}).then(refresh));
+
+// ---- budget & risk settings, trade log, backtest (India)
+const post = (path, body) => api(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body || {})});
+
+$("#setBtn").addEventListener("click", async () => {
+  const cfg = await api("/api/config"), f = $("#setForm");
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    const v = el.name.startsWith("c.") ? cfg.charges[el.name.slice(2)] : cfg[el.name];
+    if (el.type === "checkbox") el.checked = !!v; else el.value = Array.isArray(v) ? v.join(", ") : v;
+  }
+  $("#settings").showModal();
+});
+$("#settings").addEventListener("close", async () => {
+  if ($("#settings").returnValue !== "save") return;
+  const body = {charges:{}};
+  for (const el of $("#setForm").elements) {
+    if (!el.name) continue;
+    const v = el.type === "checkbox" ? el.checked : el.value;
+    if (el.name.startsWith("c.")) body.charges[el.name.slice(2)] = v; else body[el.name] = v;
+  }
+  const r = await post("/api/config", body);
+  if (r.error) return alert(r.error);
+  if (selected) pick(selected);   // re-size the open chart with the new settings
+});
+
+$("#detail").addEventListener("click", async e => {
+  if (e.target.id === "back") { e.preventDefault(); $("#rows").closest(".pane").scrollIntoView({behavior:"smooth"}); return; }
+  if (e.target.id !== "takenBtn") return;
+  const sym = e.target.dataset.s;
+  if (!confirm(`Log ${sym} as a trade you placed yourself on your broker? It counts against today's limits.`)) return;
+  const r = await post("/api/taken", {symbol:sym});
+  if (r.error) return alert(r.error);
+  pick(sym);
+});
+
+$("#btBtn").addEventListener("click", async () => {
+  const cloud = state && state.cloud;
+  if (cloud) { $("#btBody").textContent = "Backtesting up to 40 of this scan's stocks… (up to a minute)"; $("#btBtn").disabled = true; }
+  const r = await post("/api/backtest", {limit: cloud ? 40 : 150});
+  if (r.error) alert(r.error);
+  if (r.result) renderBacktest({running:false, result:r.result});   // the cloud answers directly
+  $("#btBtn").disabled = false;
+  if (!cloud) refresh();
+});
+
+function renderBacktest(bt) {
+  $("#btBtn").disabled = bt.running;
+  if (bt.running) { $("#btBody").textContent = `Backtesting… ${bt.done} of ${bt.total} stocks (60 days of 5-minute bars each).`; return; }
+  const r = bt.result;
+  if (!r) { if (bt.error) $("#btBody").textContent = bt.error; return; }
+  const sym = p => `${p.symbol} ${rs(p.net_total)}`;
+  $("#btBody").innerHTML = `<div class="bt-grid">
+      <div>Profitable after charges<b>${pct(r.win_rate)}</b></div>
+      <div>Hit the target<b>${r.target_rate ? pct(r.target_rate) : "no target"}</b></div>
+      <div>Hit the stop<b>${pct(r.stop_rate)}</b></div>
+      <div>Avg net per trade<b>${rs(r.avg_net)}</b></div>
+    </div>
+    <div>${r.strategy ? "<b>" + r.strategy + "</b>: " : ""}${r.trades.toLocaleString()} past trades on ${r.with_trades} of ${r.symbols} stocks, sessions before ${r.before}.
+      Days where the sum of all trades was green: ${r.green_days} of ${r.days}.</div>
+    <div style="margin-top:4px">Best: ${r.best.map(sym).join(", ")}<br>Worst: ${r.worst.map(sym).join(", ")}</div>
+    <div style="margin-top:4px;font-size:12px">${r.note}</div>`;
+}
+
+const _refresh = refresh;
+refresh = async function () {
+  await _refresh();
+  if (!state) return;
+  document.querySelectorAll(".in-only").forEach(el => el.hidden = state.market !== "in");
+  const usOpt = document.querySelector('#market option[value="us"]');
+  if (usOpt && state.markets) usOpt.hidden = usOpt.disabled = !state.markets.includes("us");
+  if (state.cloud) {   // fixed in the cloud version: Nifty 500, scheduled by GitHub
+    $("#auto").closest("label").hidden = true;
+    $("#list").hidden = true;
+    $("#replay").title = "Replay a past session (last 5 days), IST";
+  }
+  if (state.backtest && !state.cloud) renderBacktest(state.backtest);
+};
+
+(async function loop() {   // the cloud version polls slower: every poll costs GitHub API calls
+  await refresh();
+  setTimeout(loop, state && state.cloud ? 15000 : 3000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+out/
+prev/
+_local/
+trader/in/watchlist.json
+trader/in/dashboard-password.txt
+trader/in/cache/
+.vercel/

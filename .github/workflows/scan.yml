@@ -1,0 +1,52 @@
+name: scan
+
+# Every 10 minutes, 9:35 to ~15:25 IST (04:05-09:55 UTC), Monday to Friday.
+# GitHub often starts scheduled runs 5-15 minutes late and may skip some under load.
+on:
+  schedule:
+    - cron: "5,15,25,35,45,55 4-9 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      replay:
+        description: 'Replay a past session, "YYYY-MM-DD HH:MM" IST (blank = live)'
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: python -m unittest discover -s tests -q
+      - name: Fetch the previous scan
+        run: |
+          mkdir -p prev
+          if git fetch --depth 1 origin data 2>/dev/null; then
+            git show origin/data:watchlist.json > prev/watchlist.json 2>/dev/null || true
+          fi
+      - name: Scan
+        env:
+          REPLAY: ${{ github.event.inputs.replay }}
+        run: python cloud_scan.py
+      - name: Publish to the data branch
+        run: |
+          [ -f out/status.json ] || exit 0
+          cd out
+          git init -q -b data
+          git config user.name "orb-scanner"
+          git config user.email "orb-scanner@users.noreply.github.com"
+          git add -A
+          git commit -q -m "scan $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data

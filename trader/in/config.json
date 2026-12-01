@@ -1,0 +1,22 @@
+{
+ "capital": 100000.0,
+ "max_loss_per_trade": 500.0,
+ "daily_loss_limit": 1500.0,
+ "max_trades_per_day": 3,
+ "min_reward_risk": 1.5,
+ "position_cap_pct": 50.0,
+ "cash_buffer_pct": 10.0,
+ "leverage": 1.0,
+ "allow_margin": false,
+ "blocked": [],
+ "strategy": "v2",
+ "charges": {
+  "brokerage_pct": 0.03,
+  "brokerage_cap": 20.0,
+  "stt_sell_pct": 0.025,
+  "exchange_pct": 0.00297,
+  "sebi_per_crore": 10.0,
+  "stamp_buy_pct": 0.003,
+  "gst_pct": 18.0
+ }
+}
